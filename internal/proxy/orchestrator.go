@@ -1046,6 +1046,9 @@ func (p *Proxy) buildCredentialRequestInner(
 		if err != nil {
 			return req, err
 		}
+		if isDeepSeekModel(realModelID) || isDeepSeekModel(modelID) {
+			chatBody = openai.FillMissingReasoningContent(chatBody)
+		}
 		req.body = chatBody
 		req.path = "/v1/chat/completions"
 		req.convertedMessages = true
@@ -1135,6 +1138,7 @@ func (p *Proxy) buildCredentialRequestInner(
 		if isDeepSeekModel(realModelID) || isDeepSeekModel(modelID) {
 			normalizedBody = openai.NormalizeDeveloperRole(body)
 			normalizedProxyBody = openai.NormalizeDeveloperRole(proxyBody)
+			normalizedBody = openai.FillMissingReasoningContent(normalizedBody)
 		}
 		req.body = normalizedBody
 		req.proxyBody = normalizedProxyBody
@@ -1246,6 +1250,9 @@ func (p *Proxy) buildCredentialRequestInner(
 		chatBody, err := responses.RequestToChat(body)
 		if err != nil {
 			return req, err
+		}
+		if isDeepSeekModel(realModelID) || isDeepSeekModel(modelID) {
+			chatBody = openai.FillMissingReasoningContent(chatBody)
 		}
 		req.body = chatBody
 		// proxyBody must stay in sync with body: TryFallbackProxy forwards
