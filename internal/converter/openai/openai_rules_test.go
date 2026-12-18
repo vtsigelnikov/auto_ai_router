@@ -1303,16 +1303,28 @@ func TestReplaceBodyParam_NestedReasoningEffortAndBigInt(t *testing.T) {
 }
 
 // TestFillMissingReasoningContent covers the DeepSeek thinking-mode 400
-// "reasoning_content ... must be passed back": assistant turns without it get
-// "", existing values and other roles are left alone.
+// "reasoning_content ... must be passed back": assistant turns of the current
+// tool loop get the client's "reasoning" text or "", past turns and existing
+// values are left alone, and other fields keep their exact bytes.
 func TestFillMissingReasoningContent(t *testing.T) {
-	body := []byte(`{"messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"a","tool_calls":[{"id":"1"}]},{"role":"assistant","content":"b","reasoning_content":"kept"}]}`)
+	tc := `"tool_calls":[{"id":"1"}]`
+	body := []byte(`{"seed":9007199254740993,"messages":[` +
+		`{"role":"user","content":"old"},{"role":"assistant","content":"past"},` +
+		`{"role":"user","content":"hi"},` +
+		`{"role":"assistant","content":"a",` + tc + `},{"role":"tool","tool_call_id":"1","content":"ok"},` +
+		`{"role":"assistant","content":"b","reasoning":"r",` + tc + `},` +
+		`{"role":"assistant","content":"d","reasoning_content":null},` +
+		`{"role":"assistant","content":"e","reasoning_content":"kept"}]}`)
 	got := FillMissingReasoningContent(body)
-	assert.JSONEq(t, `{"messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"a","tool_calls":[{"id":"1"}],"reasoning_content":""},{"role":"assistant","content":"b","reasoning_content":"kept"}]}`, string(got))
+	assert.Contains(t, string(got), `"seed":9007199254740993`)
+	assert.JSONEq(t, `{"seed":9007199254740993,"messages":[`+
+		`{"role":"user","content":"old"},{"role":"assistant","content":"past"},`+
+		`{"role":"user","content":"hi"},`+
+		`{"role":"assistant","content":"a",`+tc+`,"reasoning_content":""},{"role":"tool","tool_call_id":"1","content":"ok"},`+
+		`{"role":"assistant","content":"b","reasoning":"r",`+tc+`,"reasoning_content":"r"},`+
+		`{"role":"assistant","content":"d","reasoning_content":""},`+
+		`{"role":"assistant","content":"e","reasoning_content":"kept"}]}`, string(got))
 
-	fromReasoning := FillMissingReasoningContent([]byte(`{"messages":[{"role":"assistant","content":"a","reasoning":"r"}]}`))
-	assert.JSONEq(t, `{"messages":[{"role":"assistant","content":"a","reasoning":"r","reasoning_content":"r"}]}`, string(fromReasoning))
-
-	noAssistant := []byte(`{"messages":[{"role":"user","content":"hi"}]}`)
-	assert.Equal(t, noAssistant, FillMissingReasoningContent(noAssistant))
+	noLoop := []byte(`{"messages":[{"role":"assistant","content":"past"},{"role":"user","content":"hi"}]}`)
+	assert.Equal(t, noLoop, FillMissingReasoningContent(noLoop))
 }
