@@ -988,3 +988,48 @@ func replaceResponsesBodyParamFields(modelID string, data map[string]json.RawMes
 		data["include"] = newInclude
 	}
 }
+
+// FillMissingReasoningContent sets reasoning_content to "" on every assistant
+// message that has none. DeepSeek thinking mode rejects a history whose
+// assistant turns lack it ("The `reasoning_content` in the thinking mode must
+// be passed back to the API"), and clients that never stored the reasoning
+// (or the Responses converter, which drops it from past turns) cannot send it
+// back. An empty string satisfies the check (verified against api.deepseek.com;
+// "reasoning" and null do not). Returns body unchanged when there
+// is nothing to fill.
+func FillMissingReasoningContent(body []byte) []byte {
+	if !bytes.Contains(body, []byte(`"assistant"`)) {
+		return body
+	}
+	var data map[string]any
+	if err := json.Unmarshal(body, &data); err != nil {
+		return body
+	}
+	messages, ok := data["messages"].([]any)
+	if !ok {
+		return body
+	}
+	changed := false
+	for _, m := range messages {
+		msg, ok := m.(map[string]any)
+		if !ok || msg["role"] != "assistant" {
+			continue
+		}
+		if _, ok := msg["reasoning_content"].(string); ok {
+			continue
+		}
+		// DeepSeek reads only reasoning_content; carry over the OpenRouter-style
+		// "reasoning" text when a client sent that instead.
+		reasoning, _ := msg["reasoning"].(string)
+		msg["reasoning_content"] = reasoning
+		changed = true
+	}
+	if !changed {
+		return body
+	}
+	result, err := json.Marshal(data)
+	if err != nil {
+		return body
+	}
+	return result
+}
