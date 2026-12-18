@@ -1632,3 +1632,18 @@ func TestReplaceBodyParam_NestedReasoningEffortAndBigInt(t *testing.T) {
 		t.Fatalf("seed must be preserved and temperature kept: %s", out)
 	}
 }
+
+// TestFillMissingReasoningContent covers the DeepSeek thinking-mode 400
+// "reasoning_content ... must be passed back": assistant turns without it get
+// "", existing values and other roles are left alone.
+func TestFillMissingReasoningContent(t *testing.T) {
+	body := []byte(`{"messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"a","tool_calls":[{"id":"1"}]},{"role":"assistant","content":"b","reasoning_content":"kept"}]}`)
+	got := FillMissingReasoningContent(body)
+	assert.JSONEq(t, `{"messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"a","tool_calls":[{"id":"1"}],"reasoning_content":""},{"role":"assistant","content":"b","reasoning_content":"kept"}]}`, string(got))
+
+	fromReasoning := FillMissingReasoningContent([]byte(`{"messages":[{"role":"assistant","content":"a","reasoning":"r"}]}`))
+	assert.JSONEq(t, `{"messages":[{"role":"assistant","content":"a","reasoning":"r","reasoning_content":"r"}]}`, string(fromReasoning))
+
+	noAssistant := []byte(`{"messages":[{"role":"user","content":"hi"}]}`)
+	assert.Equal(t, noAssistant, FillMissingReasoningContent(noAssistant))
+}
