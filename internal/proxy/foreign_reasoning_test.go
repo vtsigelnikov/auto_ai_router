@@ -131,7 +131,7 @@ func TestForeignReasoningRejectedTwiceGoesToNextCredential(t *testing.T) {
 	assertNoReasoningHistory(t, got[0])
 }
 
-func TestRetryOnAnotherCredentialDropsReasoning(t *testing.T) {
+func TestRetryOnAnotherCredentialKeepsReasoning(t *testing.T) {
 	primary := &recordingUpstream{answer: func(_ string, w http.ResponseWriter) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusInternalServerError)
@@ -151,9 +151,11 @@ func TestRetryOnAnotherCredentialDropsReasoning(t *testing.T) {
 	primaryGot := primary.received()
 	require.Len(t, primaryGot, 1)
 	assert.Contains(t, primaryGot[0], "encrypted_content")
+	// Nothing refused the reasoning, so the next account gets it as the client sent it.
 	got := secondary.received()
 	require.Len(t, got, 1)
-	assertNoReasoningHistory(t, got[0])
+	assert.Contains(t, got[0], "encrypted_content")
+	assert.Contains(t, got[0], "fc_1")
 }
 
 func TestReasoningKeptWhenCredentialServesIt(t *testing.T) {
@@ -232,23 +234,21 @@ func TestDropForeignReasoningOnlyForDirectPassthrough(t *testing.T) {
 	peer := &config.CredentialConfig{Name: "b", Type: config.ProviderTypeProxy}
 	cases := []struct {
 		name               string
-		owner              string // "" = not a Responses request
-		refused            bool
+		responses, refused bool
 		cred               *config.CredentialConfig
 		passthrough, drops bool
 	}{
-		{"conversation's account", "a", false, direct, true, false},
-		{"another account", "x", false, direct, true, true},
-		{"conversation's account after a refusal", "a", true, direct, true, true},
-		{"converted request", "x", false, direct, false, false},
-		{"AIR peer", "x", false, peer, true, false},
-		{"not a Responses request", "", false, direct, true, false},
+		{"before a refusal", true, false, direct, true, false},
+		{"after a refusal", true, true, direct, true, true},
+		{"converted request", true, true, direct, false, false},
+		{"AIR peer", true, true, peer, true, false},
+		{"not a Responses request", false, false, direct, true, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			r := httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
-			if tc.owner != "" {
-				r = withReasoningRoute(r, tc.owner)
+			if tc.responses {
+				r = withReasoningRoute(r)
 				reasoningRouteFrom(r.Context()).refused = tc.refused
 			}
 			req := credentialPreparedRequest{

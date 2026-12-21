@@ -11,16 +11,15 @@ import (
 
 var invalidEncryptedContentCode = []byte(`"invalid_encrypted_content"`)
 
-// reasoningRoute: only owner gets the conversation's encrypted reasoning, and nobody once it is refused.
+// reasoningRoute: the conversation's encrypted reasoning goes as the client sent it until an account refuses it.
 type reasoningRoute struct {
-	owner   string
 	refused bool
 }
 
 type reasoningRouteKey struct{}
 
-func withReasoningRoute(r *http.Request, owner string) *http.Request {
-	return r.WithContext(context.WithValue(r.Context(), reasoningRouteKey{}, &reasoningRoute{owner: owner}))
+func withReasoningRoute(r *http.Request) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), reasoningRouteKey{}, &reasoningRoute{}))
 }
 
 func reasoningRouteFrom(ctx context.Context) *reasoningRoute {
@@ -28,21 +27,10 @@ func reasoningRouteFrom(ctx context.Context) *reasoningRoute {
 	return route
 }
 
-// conversationOwner is the account the conversation's reasoning most likely came from.
-func conversationOwner(preferredCredentialName string, logCtx *RequestLogContext, chosen string) string {
-	if preferredCredentialName != "" {
-		return preferredCredentialName
-	}
-	if logCtx.stickyBoundCredential != "" {
-		return logCtx.stickyBoundCredential
-	}
-	return chosen
-}
-
-// dropForeignReasoning cleans a passthrough body for a non-owner account; AIR peers decide on their own.
+// dropForeignReasoning cleans a passthrough body once an account refused its reasoning; AIR peers decide on their own.
 func (req *credentialPreparedRequest) dropForeignReasoning(ctx context.Context, cred *config.CredentialConfig) {
 	route := reasoningRouteFrom(ctx)
-	if route == nil || !req.passthroughResponses || cred.IsProxyLike() || (route.owner == cred.Name && !route.refused) {
+	if route == nil || !route.refused || !req.passthroughResponses || cred.IsProxyLike() {
 		return
 	}
 	if body, changed := responses.DropReasoningHistory(req.body); changed {
