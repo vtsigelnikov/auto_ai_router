@@ -969,14 +969,15 @@ func TestPrepareCodexPassthrough_KeepsValidReasoningSummary(t *testing.T) {
 }
 
 // TestPrepareCodexPassthrough_DropsUnrecoverableReasoning verifies that a
-// reasoning item with neither a valid "summary" nor a recoverable "content" is
-// dropped entirely, rather than forwarded with a missing/invalid summary.
+// reasoning item with no valid "summary", no recoverable "content", no
+// encrypted_content and no id is dropped entirely, rather than forwarded with
+// a missing/invalid summary.
 func TestPrepareCodexPassthrough_DropsUnrecoverableReasoning(t *testing.T) {
 	body := []byte(`{
 		"model": "deepseek/deepseek-v4-flash-0731",
 		"input": [
 			{"role": "user", "content": "hi"},
-			{"type": "reasoning", "id": "rs_empty"},
+			{"type": "reasoning"},
 			{"role": "assistant", "content": "ok"}
 		]
 	}`)
@@ -992,6 +993,25 @@ func TestPrepareCodexPassthrough_DropsUnrecoverableReasoning(t *testing.T) {
 		itemMap := item.(map[string]interface{})
 		assert.NotEqual(t, "reasoning", itemMap["type"])
 	}
+}
+
+// An id-only reasoning item references reasoning the provider stored. Dropping
+// it left the function_call after it orphaned, and OpenAI refused the request:
+// "Item 'fc_…' of type 'function_call' was provided without its required
+// 'reasoning' item: 'rs_…'".
+func TestPrepareCodexPassthrough_KeepsIDOnlyReasoningReference(t *testing.T) {
+	body := []byte(`{"model":"gpt-6.1-terra","input":[` +
+		`{"role":"user","content":"hi"},` +
+		`{"type":"reasoning","id":"rs_1"},` +
+		`{"type":"function_call","id":"fc_1","call_id":"call_1","name":"f","arguments":"{}"},` +
+		`{"type":"function_call_output","call_id":"call_1","output":"ok"}]}`)
+
+	var parsed map[string]interface{}
+	require.NoError(t, json.Unmarshal(PrepareCodexPassthrough(body, false), &parsed))
+	input := parsed["input"].([]interface{})
+	require.Len(t, input, 4)
+	assert.Equal(t, map[string]interface{}{"type": "reasoning", "id": "rs_1", "summary": []interface{}{}}, input[1])
+	assert.Equal(t, "fc_1", input[2].(map[string]interface{})["id"])
 }
 
 func TestPrepareCodexPassthrough_AddsSummaryToEncryptedOnlyReasoning(t *testing.T) {

@@ -9,6 +9,8 @@ import (
 // DropReasoningHistory removes from a Responses input the reasoning only the
 // account that made it can read (encrypted, id-only, rs_ references) and the
 // ids that pair messages and tool calls with it; plain-text reasoning stays.
+// The ids go even when no reasoning is there to drop: an fc_ id alone makes
+// OpenAI ask for the reasoning item it was stored with.
 func DropReasoningHistory(body []byte) ([]byte, bool) {
 	top, ok := jsonscan.ScanTop(body)
 	if !ok {
@@ -23,7 +25,7 @@ func DropReasoningHistory(body []byte) ([]byte, bool) {
 		return body, false
 	}
 	kept := make([][]byte, 0, len(items))
-	dropped := false
+	changed := false
 	for i, item := range items {
 		itemType, typeOK := codexItemType(types[i])
 		if !typeOK {
@@ -35,14 +37,15 @@ func DropReasoningHistory(body []byte) ([]byte, bool) {
 			kept = append(kept, item)
 		case itemType == "reasoning" && !portableReasoning(itemTop),
 			(itemType == "item_reference" || itemType == "") && referencesReasoning(itemTop):
-			dropped = true
+			changed = true
 		case pairedWithReasoning[itemType] && itemTop.Has("id"):
 			kept = append(kept, itemTop.Rewrite(jsonscan.Edit{Name: "id"}))
+			changed = true
 		default:
 			kept = append(kept, item)
 		}
 	}
-	if !dropped {
+	if !changed {
 		return body, false
 	}
 	return jsonscan.SpliceArray(body, offset, len(inputRaw), kept), true

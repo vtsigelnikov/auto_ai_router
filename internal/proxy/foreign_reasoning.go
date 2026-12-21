@@ -9,7 +9,11 @@ import (
 	"github.com/mixaill76/auto_ai_router/internal/converter/responses"
 )
 
-var invalidEncryptedContentCode = []byte(`"invalid_encrypted_content"`)
+var (
+	invalidEncryptedContentCode = []byte(`"invalid_encrypted_content"`)
+	// OpenAI: "Item 'fc_…' of type 'function_call' was provided without its required 'reasoning' item: 'rs_…'."
+	missingReasoningItem = []byte("without its required 'reasoning' item")
+)
 
 // reasoningRoute: the conversation's encrypted reasoning goes as the client sent it until an account refuses it.
 type reasoningRoute struct {
@@ -38,9 +42,11 @@ func (req *credentialPreparedRequest) dropForeignReasoning(ctx context.Context, 
 	}
 }
 
-// isForeignReasoningRejection reads an error body or a stream's first error event.
+// isForeignReasoningRejection reads an error body or a stream's first error event:
+// reasoning the account cannot read, or a tool call whose reasoning is missing.
 func isForeignReasoningRejection(statusCode int, body []byte) bool {
-	return statusCode >= http.StatusBadRequest && bytes.Contains(body, invalidEncryptedContentCode)
+	return statusCode >= http.StatusBadRequest &&
+		(bytes.Contains(body, invalidEncryptedContentCode) || bytes.Contains(body, missingReasoningItem))
 }
 
 // retryAfterForeignReasoning makes the first refusal retry, refusing account included, without the reasoning.

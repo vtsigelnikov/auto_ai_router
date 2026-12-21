@@ -452,7 +452,7 @@ func outputToInputItems(output []OutputItem) []interface{} {
 //  6. compaction items → synthetic user messages (native API has no compaction type).
 //  7. reasoning items missing a valid "summary" list → recovered from a
 //     non-standard "content" field; given an empty list if they only carry
-//     encrypted_content; dropped only if nothing usable remains.
+//     encrypted_content or an id; dropped only if nothing usable remains.
 //
 // The body is scanned, not decoded. Every rule above reads a small top-level
 // field or individual input items of two types; those are decoded, changed by
@@ -715,7 +715,12 @@ func normalizeCodexInputItem(item []byte, itemType string) (replacement []byte, 
 			itemMap["summary"] = recovered
 			delete(itemMap, "content")
 		default:
-			if ec, ok := itemMap["encrypted_content"].(string); !ok || ec == "" {
+			ec, _ := itemMap["encrypted_content"].(string)
+			id, _ := itemMap["id"].(string)
+			// An id alone references reasoning the provider stored; dropping it
+			// orphans the function_call after it ("provided without its
+			// required 'reasoning' item").
+			if ec == "" && id == "" {
 				return nil, true, true, true // nothing useful: drop
 			}
 			itemMap["summary"] = []interface{}{}
@@ -902,7 +907,9 @@ func prepareCodexPassthroughDecode(body []byte, prevEntryHandled bool) []byte {
 					out = append(out, itemMap)
 					continue
 				}
-				if ec, ok := itemMap["encrypted_content"].(string); ok && ec != "" {
+				ec, _ := itemMap["encrypted_content"].(string)
+				id, _ := itemMap["id"].(string)
+				if ec != "" || id != "" { // see normalizeCodexInputItem
 					changed = true
 					itemMap["summary"] = []interface{}{}
 					out = append(out, item)
