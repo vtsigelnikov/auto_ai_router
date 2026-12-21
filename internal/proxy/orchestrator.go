@@ -1157,8 +1157,8 @@ func (p *Proxy) buildCredentialRequestInner(
 		if err != nil {
 			return req, err
 		}
-		// The converter keeps reasoning_content only when the client sent
-		// reasoning items; DeepSeek thinking mode requires it in the tool loop.
+		// The converter drops reasoning_content from past turns; DeepSeek
+		// thinking mode still requires the field on them.
 		if isDeepSeekModel(realModelID) || isDeepSeekModel(modelID) {
 			chatBody = openai.FillMissingReasoningContent(chatBody)
 		}

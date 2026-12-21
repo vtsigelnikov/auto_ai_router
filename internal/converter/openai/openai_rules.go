@@ -989,41 +989,28 @@ func replaceResponsesBodyParamFields(modelID string, data map[string]json.RawMes
 	}
 }
 
-// FillMissingReasoningContent sets reasoning_content on every assistant
-// message of the current tool loop (the turns after the last user message)
-// that has none. DeepSeek thinking mode rejects such a loop ("The
-// `reasoning_content` in the thinking mode must be passed back to the API"),
-// and clients that never stored the reasoning cannot send it back. Past turns
-// are left alone: DeepSeek does not check them.
-//
-// The value is the OpenRouter-style "reasoning" text when the client sent
-// that instead; otherwise "", which DeepSeek accepts (verified against
-// api.deepseek.com; null and "reasoning" are refused).
-//
-// Numbers are decoded as json.Number, so large integers are not rounded
-// through float64. Returns body unchanged when there is nothing to fill.
+// FillMissingReasoningContent sets reasoning_content to "" on every assistant
+// message that has none. DeepSeek thinking mode rejects a history whose
+// assistant turns lack it ("The `reasoning_content` in the thinking mode must
+// be passed back to the API"), and clients that never stored the reasoning
+// (or the Responses converter, which drops it from past turns) cannot send it
+// back. An empty string satisfies the check (verified against api.deepseek.com;
+// "reasoning" and null do not). Returns body unchanged when there
+// is nothing to fill.
 func FillMissingReasoningContent(body []byte) []byte {
 	if !bytes.Contains(body, []byte(`"assistant"`)) {
 		return body
 	}
 	var data map[string]any
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	decoder.UseNumber()
-	if err := decoder.Decode(&data); err != nil {
+	if err := json.Unmarshal(body, &data); err != nil {
 		return body
 	}
 	messages, ok := data["messages"].([]any)
 	if !ok {
 		return body
 	}
-	start := 0
-	for i, m := range messages {
-		if msg, ok := m.(map[string]any); ok && msg["role"] == "user" {
-			start = i + 1
-		}
-	}
 	changed := false
-	for _, m := range messages[start:] {
+	for _, m := range messages {
 		msg, ok := m.(map[string]any)
 		if !ok || msg["role"] != "assistant" {
 			continue
