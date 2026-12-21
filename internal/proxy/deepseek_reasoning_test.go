@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -32,8 +33,13 @@ func TestDeepSeekToolLoopGetsReasoningContent(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			upstream := &recordingUpstream{answer: func(_ string, w http.ResponseWriter) {
+			upstream := &recordingUpstream{answer: func(body string, w http.ResponseWriter) {
 				w.Header().Set("Content-Type", "application/json")
+				if !strings.Contains(body, `"reasoning_content"`) {
+					w.WriteHeader(http.StatusBadRequest)
+					_, _ = io.WriteString(w, `{"error":{"message":"The `+"`reasoning_content`"+` in the thinking mode must be passed back to the API.","type":"invalid_request_error"}}`)
+					return
+				}
 				_, _ = io.WriteString(w, `{"id":"c1","object":"chat.completion","model":"deepseek-chat","choices":[{"index":0,"message":{"role":"assistant","content":"done"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`)
 			}}
 			server := upstream.server(t)
@@ -54,8 +60,10 @@ func TestDeepSeekToolLoopGetsReasoningContent(t *testing.T) {
 
 			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 			bodies := upstream.received()
-			require.Len(t, bodies, 1)
-			assert.Contains(t, bodies[0], `"reasoning_content":""`)
+			// Sent as the client wrote it; filled only after DeepSeek refuses it.
+			require.Len(t, bodies, 2)
+			assert.NotContains(t, bodies[0], `"reasoning_content"`)
+			assert.Contains(t, bodies[1], `"reasoning_content":""`)
 		})
 	}
 }

@@ -571,7 +571,6 @@ type RequestLogContext struct {
 	CacheMarkersOut           anthropicconv.CacheMarkerCounts
 	CacheControlOutcome       string
 	StickyHeldCredential      string               // Credential the session stays bound to although it could not take this request (busy or excluded for it)
-	stickyBoundCredential     string               // Credential the session was bound to when this request arrived
 	stickyExclude             map[string]bool      // Credentials excluded for this request (denylist, reasoning, tried); used to find the model's best tier
 	stickyRequestExcluded     map[string]bool      // Subset excluded only because of this request's shape (reasoning-only credentials)
 	clientServiceTiers        []string             // service_tier values the client sent, stripped from the body at ingress; checked per credential (see withClientServiceTiers)
@@ -2583,6 +2582,11 @@ func (p *Proxy) sendToCredential(
 		}, embedFanOutReplies)
 	} else {
 		resp, doErr = sendClient.Do(proxyReq) //nolint:gosec,bodyclose // G704: same targetURL as the request built above, host isn't attacker-controlled; resp.Body is closed by sendToCredential's caller (closeBody), once returned here via credentialSendOutcome
+		// Only a body sent to /chat/completions is Chat-shaped and can take the fill.
+		if doErr == nil && strings.Contains(targetURL, "/chat/completions") &&
+			(isDeepSeekModel(realModelID) || isDeepSeekModel(modelID)) {
+			resp, requestBody, doErr = resendWithReasoningContent(sendClient, proxyReq, resp, requestBody) //nolint:bodyclose // same as above
+		}
 	}
 	if doErr != nil {
 		if commitCancel != nil {

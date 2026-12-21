@@ -454,7 +454,7 @@ func (p *Proxy) orchestrateRequest(
 	}
 	logCtx.mark(markRouted)
 	if isResponsesAPI {
-		r = withReasoningRoute(r, conversationOwner(preferredCredentialName, logCtx, cred.Name))
+		r = withReasoningRoute(r)
 	}
 
 	p.logger.DebugContext(r.Context(), "Responses API detection",
@@ -776,10 +776,6 @@ func (p *Proxy) buildCredentialRequest(
 		basePath, streaming, cred, isResponsesAPI, prevEntryHandled, stickyCacheEligible, autoCacheControlDisabled)
 	if err != nil {
 		return req, err
-	}
-	if !cred.IsProxyLike() && strings.HasSuffix(req.path, "/chat/completions") &&
-		(isDeepSeekModel(req.realModelID) || isDeepSeekModel(modelID)) {
-		req.body = openai.FillMissingReasoningContent(req.body)
 	}
 	return p.applyForceStream(req, streaming, cred, r, forceStreamForTTFTDisabled), nil
 }
@@ -1893,7 +1889,6 @@ func (p *Proxy) selectCredentialForModel(
 
 	if sessionID != "" && p.sessionStore != nil {
 		if credName, ok := p.sessionStore.Get(sessionID, modelID); ok {
-			logCtx.stickyBoundCredential = credName
 			if exclude[credName] {
 				if logCtx.stickyRequestExcluded[credName] {
 					// Excluded for this request only (e.g. reasoning-only credential on a
