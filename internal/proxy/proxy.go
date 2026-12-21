@@ -2504,6 +2504,11 @@ func (p *Proxy) sendToCredential(
 		}, embedFanOutReplies)
 	} else {
 		resp, doErr = sendClient.Do(proxyReq) //nolint:gosec,bodyclose // G704: same targetURL as the request built above, host isn't attacker-controlled; resp.Body is closed by sendToCredential's caller (closeBody), once returned here via credentialSendOutcome
+		// Only a body sent to /chat/completions is Chat-shaped and can take the fill.
+		if doErr == nil && strings.Contains(targetURL, "/chat/completions") &&
+			(isDeepSeekModel(realModelID) || isDeepSeekModel(modelID)) {
+			resp, requestBody, doErr = resendWithReasoningContent(sendClient, proxyReq, resp, requestBody) //nolint:bodyclose // same as above
+		}
 	}
 	if doErr != nil {
 		if commitCancel != nil {
@@ -3794,7 +3799,11 @@ dispatch:
 			}
 			if payload != "" {
 				status := statusCodeFromProviderStreamError(payload)
-				if retry, reason := ShouldRetryWithFallback(status, []byte(payload)); retry {
+				retry, reason := ShouldRetryWithFallback(status, []byte(payload))
+				if retryAfterForeignReasoning(prepared.request, cred, status, []byte(payload), triedCreds) {
+					retry, reason = true, RetryReasonForeignReasoning
+				}
+				if retry {
 					closeBody()
 					isStreamingResp = false
 					resp.StatusCode = status
@@ -3911,6 +3920,9 @@ dispatch:
 			// embedded: the input is at fault, and every further credential
 			// would refuse it the same way.
 			shouldRetry = false
+		}
+		if retryAfterForeignReasoning(prepared.request, cred, resp.StatusCode, responseBody, triedCreds) {
+			shouldRetry, retryReason = true, RetryReasonForeignReasoning
 		}
 		if !shouldRetry {
 			break
