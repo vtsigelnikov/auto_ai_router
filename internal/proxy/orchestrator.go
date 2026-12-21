@@ -951,11 +951,6 @@ func (p *Proxy) buildCredentialRequestInner(
 		if err != nil {
 			return req, err
 		}
-		// A client's tool_use turn often carries no thinking block; DeepSeek
-		// thinking mode still requires reasoning_content on it.
-		if isDeepSeekModel(realModelID) || isDeepSeekModel(modelID) {
-			chatBody = openai.FillMissingReasoningContent(chatBody)
-		}
 		req.body = chatBody
 		req.path = "/v1/chat/completions"
 		req.convertedMessages = true
@@ -1043,8 +1038,8 @@ func (p *Proxy) buildCredentialRequestInner(
 		// proxyBody, not body, to fallback credentials.
 		normalizedBody, normalizedProxyBody := body, proxyBody
 		if isDeepSeekModel(realModelID) || isDeepSeekModel(modelID) {
-			normalizedBody = openai.FillMissingReasoningContent(openai.NormalizeDeveloperRole(body))
-			normalizedProxyBody = openai.FillMissingReasoningContent(openai.NormalizeDeveloperRole(proxyBody))
+			normalizedBody = openai.NormalizeDeveloperRole(body)
+			normalizedProxyBody = openai.NormalizeDeveloperRole(proxyBody)
 		}
 		req.body = normalizedBody
 		req.proxyBody = normalizedProxyBody
@@ -1156,11 +1151,6 @@ func (p *Proxy) buildCredentialRequestInner(
 		chatBody, err := responses.RequestToChat(body)
 		if err != nil {
 			return req, err
-		}
-		// The converter drops reasoning_content from past turns; DeepSeek
-		// thinking mode still requires the field on them.
-		if isDeepSeekModel(realModelID) || isDeepSeekModel(modelID) {
-			chatBody = openai.FillMissingReasoningContent(chatBody)
 		}
 		req.body = chatBody
 		// proxyBody must stay in sync with body: TryFallbackProxy forwards
