@@ -339,3 +339,46 @@ func TestMissingReasoningItemRetriesWithoutIDs(t *testing.T) {
 	assert.Contains(t, got[1], `"call_id":"call_1"`)
 	assert.Empty(t, secondary.received())
 }
+
+// A reasoning reference stored by another account: the account refuses it,
+// and the request goes once more without the reasoning and the ids tied to it.
+func TestReasoningReferenceFromAnotherAccountRetriesWithoutIt(t *testing.T) {
+	const request = `{"model":"gpt-4","stream":true,"input":[` +
+		`{"role":"user","content":"hi"},` +
+		`{"type":"reasoning","id":"rs_1"},` +
+		`{"type":"function_call","id":"fc_1","call_id":"call_1","name":"f","arguments":"{}"},` +
+		`{"type":"function_call_output","call_id":"call_1","output":"ok"}]}`
+	for name, refusal := range map[string]string{
+		"not found":           `{"error":{"code":null,"message":"Item with id 'rs_1' not found.","param":"input","type":"invalid_request_error"}}`,
+		"tool call not found": `{"error":{"code":null,"message":"Item with id 'fc_1' not found.","param":"input","type":"invalid_request_error"}}`,
+		"another resource":    `{"error":{"code":null,"message":"The requested item was created under a different Azure OpenAI resource. Use the same resource that created the item to access it.","param":null,"type":"invalid_request_error"}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			primary := &recordingUpstream{answer: func(body string, w http.ResponseWriter) {
+				if strings.Contains(body, `"rs_1"`) {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusBadRequest)
+					_, _ = io.WriteString(w, refusal)
+					return
+				}
+				answerCompleted(body, w)
+			}}
+			primaryServer := primary.server(t)
+			defer primaryServer.Close()
+			secondary := &recordingUpstream{answer: answerCompleted}
+			secondaryServer := secondary.server(t)
+			defer secondaryServer.Close()
+
+			prx := tieredProxy(primaryServer.URL, secondaryServer.URL)
+			w := httptest.NewRecorder()
+			prx.ProxyRequest(w, newRequestHeadersClientRequest("/v1/responses", request))
+
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			got := primary.received()
+			require.Len(t, got, 2)
+			assert.Contains(t, got[0], `"rs_1"`)
+			assertNoReasoningHistory(t, got[1])
+			assert.Empty(t, secondary.received())
+		})
+	}
+}
