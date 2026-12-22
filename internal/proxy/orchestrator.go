@@ -453,9 +453,8 @@ func (p *Proxy) orchestrateRequest(
 		return nil, false
 	}
 	logCtx.mark(markRouted)
-	if isResponsesAPI {
-		r = withReasoningRoute(r)
-	}
+	// Every request: a Chat request to a responses_only model goes upstream as Responses too.
+	r = withReasoningRoute(r)
 
 	p.logger.DebugContext(r.Context(), "Responses API detection",
 		"is_responses_api", isResponsesAPI,

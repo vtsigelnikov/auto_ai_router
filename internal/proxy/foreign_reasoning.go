@@ -41,10 +41,12 @@ func reasoningRouteFrom(ctx context.Context) *reasoningRoute {
 	return route
 }
 
-// dropForeignReasoning cleans a passthrough body once an account refused its reasoning; AIR peers decide on their own.
+// dropForeignReasoning cleans a Responses body sent to the provider as is
+// (passthrough) or converted from Chat (responses_only) once an account
+// refused its reasoning; AIR peers decide on their own.
 func (req *credentialPreparedRequest) dropForeignReasoning(ctx context.Context, cred *config.CredentialConfig) {
 	route := reasoningRouteFrom(ctx)
-	if route == nil || !route.refused || !req.passthroughResponses || cred.IsProxyLike() {
+	if route == nil || !route.refused || !(req.passthroughResponses || req.convertedToResponses) || cred.IsProxyLike() {
 		return
 	}
 	if body, changed := responses.DropReasoningHistory(req.body); changed {
