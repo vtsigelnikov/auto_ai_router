@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/mixaill76/auto_ai_router/internal/config"
+	"github.com/mixaill76/auto_ai_router/internal/models"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -381,4 +382,61 @@ func TestReasoningReferenceFromAnotherAccountRetriesWithoutIt(t *testing.T) {
 			assert.Empty(t, secondary.received())
 		})
 	}
+}
+
+// A Chat request to a responses_only model carries its reasoning back in
+// thinking_blocks; another account refuses it, and the request goes once more
+// without it.
+func TestResponsesOnlyChatReasoningFromAnotherAccountRetriesWithoutIt(t *testing.T) {
+	for _, stream := range []bool{false, true} {
+		t.Run(map[bool]string{false: "plain", true: "stream"}[stream], func(t *testing.T) {
+			testResponsesOnlyChatReasoningRetry(t, stream)
+		})
+	}
+}
+
+func testResponsesOnlyChatReasoningRetry(t *testing.T, stream bool) {
+	request := `{"model":"gpt-5-pro","stream":` + map[bool]string{false: "false", true: "true"}[stream] + `,"messages":[` +
+		`{"role":"user","content":"hi"},` +
+		`{"role":"assistant","content":"","thinking_blocks":[{"type":"responses_reasoning","id":"rs_1","encrypted_content":"AAA","summary":[]}],` +
+		`"tool_calls":[{"id":"call_1","type":"function","function":{"name":"f","arguments":"{}"}}]},` +
+		`{"role":"tool","tool_call_id":"call_1","content":"ok"}]}`
+	upstream := &recordingUpstream{answer: func(body string, w http.ResponseWriter) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(body, `"rs_1"`) {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"error":{"code":null,"message":"The requested item was created under a different Azure OpenAI resource. Use the same resource that created the item to access it.","param":null,"type":"invalid_request_error"}}`)
+			return
+		}
+		completed := `{"id":"resp_2","object":"response","created_at":1700000000,"model":"gpt-5-pro","status":"completed",` +
+			`"output":[{"type":"message","id":"msg_2","status":"completed","role":"assistant","content":[{"type":"output_text","text":"done","annotations":[]}]}],` +
+			`"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}`
+		if !stream {
+			_, _ = io.WriteString(w, completed)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":1,\"output_index\":0,\"content_index\":0,\"delta\":\"done\"}\n\n"+
+			"event: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":2,\"response\":"+completed+"}\n\n")
+	}}
+	server := upstream.server(t)
+	defer server.Close()
+
+	cred := config.CredentialConfig{Name: "openai_main", Type: config.ProviderTypeOpenAI, BaseURL: server.URL, APIKey: "k", RPM: -1, TPM: -1}
+	prx := NewTestProxyBuilder().WithCredentials(cred).WithMasterKey("master-key").WithMaxProviderRetries(3).Build()
+	prx.modelManager = models.New(prx.logger, 50, []config.ModelRPMConfig{
+		{Name: "gpt-5-pro", ResponsesOnly: true, Credential: cred.Name, RPM: -1, TPM: -1},
+	})
+	prx.modelManager.LoadModelsFromConfig([]config.CredentialConfig{cred})
+	w := httptest.NewRecorder()
+	prx.ProxyRequest(w, newRequestHeadersClientRequest("/v1/chat/completions", request))
+
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), "done")
+	got := upstream.received()
+	require.Len(t, got, 2)
+	assert.Contains(t, got[0], `"rs_1"`)
+	assert.NotContains(t, got[1], `"rs_1"`)
+	assert.NotContains(t, got[1], `"encrypted_content":`)
+	assert.Contains(t, got[1], `"call_id":"call_1"`)
 }
