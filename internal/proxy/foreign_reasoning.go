@@ -62,8 +62,13 @@ func isForeignReasoningRejection(statusCode int, body []byte) bool {
 }
 
 // retryAfterForeignReasoning makes the first refusal retry, refusing account included, without the reasoning.
-func retryAfterForeignReasoning(r *http.Request, cred *config.CredentialConfig, statusCode int, body []byte, triedCreds map[string]bool) bool {
-	route := reasoningRouteFrom(r.Context())
+// Only a Responses body sent upstream (passthrough or converted from Chat) has
+// reasoning to drop; any other request would go again unchanged.
+func retryAfterForeignReasoning(prepared *orchestratedRequest, cred *config.CredentialConfig, statusCode int, body []byte, triedCreds map[string]bool) bool {
+	if !prepared.passthroughResponses && !prepared.convertedToResponses {
+		return false
+	}
+	route := reasoningRouteFrom(prepared.request.Context())
 	if route == nil || route.refused || !isForeignReasoningRejection(statusCode, body) {
 		return false
 	}
