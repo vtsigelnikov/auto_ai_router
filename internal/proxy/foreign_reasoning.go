@@ -4,16 +4,26 @@ import (
 	"bytes"
 	"context"
 	"net/http"
+	"slices"
 
 	"github.com/mixaill76/auto_ai_router/internal/config"
 	"github.com/mixaill76/auto_ai_router/internal/converter/responses"
 )
 
-var (
-	invalidEncryptedContentCode = []byte(`"invalid_encrypted_content"`)
+// reasoningRejections are the refusals of reasoning the account cannot use;
+// each is retried once without that reasoning.
+var reasoningRejections = [][]byte{
+	// Encrypted by another account.
+	[]byte(`"invalid_encrypted_content"`),
 	// OpenAI: "Item 'fc_…' of type 'function_call' was provided without its required 'reasoning' item: 'rs_…'."
-	missingReasoningItem = []byte("without its required 'reasoning' item")
-)
+	[]byte("without its required 'reasoning' item"),
+	// An item stored by another account, such as a reasoning reference (rs_ id)
+	// or a message or tool call sent with its id: "Item with id '…' not found."
+	// or "The requested item was created under a different … resource. Use the
+	// same resource that created the item to access it."
+	[]byte("Item with id '"),
+	[]byte("Use the same resource that created the item"),
+}
 
 // reasoningRoute: the conversation's encrypted reasoning goes as the client sent it until an account refuses it.
 type reasoningRoute struct {
@@ -43,10 +53,10 @@ func (req *credentialPreparedRequest) dropForeignReasoning(ctx context.Context, 
 }
 
 // isForeignReasoningRejection reads an error body or a stream's first error event:
-// reasoning the account cannot read, or a tool call whose reasoning is missing.
+// see reasoningRejections.
 func isForeignReasoningRejection(statusCode int, body []byte) bool {
 	return statusCode >= http.StatusBadRequest &&
-		(bytes.Contains(body, invalidEncryptedContentCode) || bytes.Contains(body, missingReasoningItem))
+		slices.ContainsFunc(reasoningRejections, func(m []byte) bool { return bytes.Contains(body, m) })
 }
 
 // retryAfterForeignReasoning makes the first refusal retry, refusing account included, without the reasoning.
