@@ -303,3 +303,39 @@ func TestForeignReasoningRefusedInStreamRetriesWithoutReasoning(t *testing.T) {
 		})
 	}
 }
+
+// A tool call sent with its fc_ id but without its reasoning: OpenAI asks for
+// the reasoning it stored with that call, and the request goes once more
+// without the ids.
+func TestMissingReasoningItemRetriesWithoutIDs(t *testing.T) {
+	const request = `{"model":"gpt-4","stream":true,"input":[` +
+		`{"role":"user","content":"hi"},` +
+		`{"type":"function_call","id":"fc_1","call_id":"call_1","name":"f","arguments":"{}"},` +
+		`{"type":"function_call_output","call_id":"call_1","output":"ok"}]}`
+	primary := &recordingUpstream{answer: func(body string, w http.ResponseWriter) {
+		if strings.Contains(body, `"fc_1"`) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"error":{"code":null,"message":"Item 'fc_1' of type 'function_call' was provided without its required 'reasoning' item: 'rs_1'.","param":"input","type":"invalid_request_error"}}`)
+			return
+		}
+		answerCompleted(body, w)
+	}}
+	primaryServer := primary.server(t)
+	defer primaryServer.Close()
+	secondary := &recordingUpstream{answer: answerCompleted}
+	secondaryServer := secondary.server(t)
+	defer secondaryServer.Close()
+
+	prx := tieredProxy(primaryServer.URL, secondaryServer.URL)
+	w := httptest.NewRecorder()
+	prx.ProxyRequest(w, newRequestHeadersClientRequest("/v1/responses", request))
+
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	got := primary.received()
+	require.Len(t, got, 2)
+	assert.Contains(t, got[0], `"fc_1"`)
+	assert.NotContains(t, got[1], `"fc_1"`)
+	assert.Contains(t, got[1], `"call_id":"call_1"`)
+	assert.Empty(t, secondary.received())
+}
