@@ -440,3 +440,23 @@ func testResponsesOnlyChatReasoningRetry(t *testing.T, stream bool) {
 	assert.NotContains(t, got[1], `"encrypted_content":`)
 	assert.Contains(t, got[1], `"call_id":"call_1"`)
 }
+
+// A request that does not go upstream as Responses has no reasoning to drop:
+// the same refusal is not retried, since the request would go again unchanged.
+func TestPlainChatReasoningRefusalIsNotRetried(t *testing.T) {
+	upstream := &recordingUpstream{answer: func(_ string, w http.ResponseWriter) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, `{"error":{"code":null,"message":"Item with id 'rs_1' not found.","param":"input","type":"invalid_request_error"}}`)
+	}}
+	server := upstream.server(t)
+	defer server.Close()
+
+	cred := config.CredentialConfig{Name: "openai_main", Type: config.ProviderTypeOpenAI, BaseURL: server.URL, APIKey: "k", RPM: -1, TPM: -1}
+	prx := NewTestProxyBuilder().WithCredentials(cred).WithMasterKey("master-key").WithMaxProviderRetries(3).Build()
+	w := httptest.NewRecorder()
+	prx.ProxyRequest(w, newRequestHeadersClientRequest("/v1/chat/completions", `{"model":"gpt-4","messages":[{"role":"user","content":"hi"}]}`))
+
+	assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	assert.Len(t, upstream.received(), 1)
+}
