@@ -41,10 +41,12 @@ func reasoningRouteFrom(ctx context.Context) *reasoningRoute {
 	return route
 }
 
-// dropForeignReasoning cleans a passthrough body once an account refused its reasoning; AIR peers decide on their own.
+// dropForeignReasoning cleans a Responses body sent to the provider as is
+// (passthrough) or converted from Chat (responses_only) once an account
+// refused its reasoning; AIR peers decide on their own.
 func (req *credentialPreparedRequest) dropForeignReasoning(ctx context.Context, cred *config.CredentialConfig) {
 	route := reasoningRouteFrom(ctx)
-	if route == nil || !route.refused || !req.passthroughResponses || cred.IsProxyLike() {
+	if route == nil || !route.refused || !(req.passthroughResponses || req.convertedToResponses) || cred.IsProxyLike() {
 		return
 	}
 	if body, changed := responses.DropReasoningHistory(req.body); changed {
@@ -60,8 +62,13 @@ func isForeignReasoningRejection(statusCode int, body []byte) bool {
 }
 
 // retryAfterForeignReasoning makes the first refusal retry, refusing account included, without the reasoning.
-func retryAfterForeignReasoning(r *http.Request, cred *config.CredentialConfig, statusCode int, body []byte, triedCreds map[string]bool) bool {
-	route := reasoningRouteFrom(r.Context())
+// Only a Responses body sent upstream (passthrough or converted from Chat) has
+// reasoning to drop; any other request would go again unchanged.
+func retryAfterForeignReasoning(prepared *orchestratedRequest, cred *config.CredentialConfig, statusCode int, body []byte, triedCreds map[string]bool) bool {
+	if !prepared.passthroughResponses && !prepared.convertedToResponses {
+		return false
+	}
+	route := reasoningRouteFrom(prepared.request.Context())
 	if route == nil || route.refused || !isForeignReasoningRejection(statusCode, body) {
 		return false
 	}

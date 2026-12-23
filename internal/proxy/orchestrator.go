@@ -385,9 +385,7 @@ func (p *Proxy) orchestrateRequest(
 		return nil, false
 	}
 	logCtx.mark(markRouted)
-	if isResponsesAPI {
-		r = withReasoningRoute(r)
-	}
+	r = withReasoningRoute(r)
 
 	p.logger.DebugContext(r.Context(), "Responses API detection",
 		"is_responses_api", isResponsesAPI,
