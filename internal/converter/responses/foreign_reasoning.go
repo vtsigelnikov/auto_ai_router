@@ -53,8 +53,9 @@ func DropReasoningHistory(body []byte) ([]byte, bool) {
 
 // pairedWithReasoning lists the item types a provider ties by id to the reasoning before them.
 // web_search_call: "Item 'ws_…' of type 'web_search_call' was provided without its required
-// 'reasoning' item"; gpt-6.1-terra takes one without its id.
-var pairedWithReasoning = map[string]bool{"message": true, "function_call": true, "custom_tool_call": true, "web_search_call": true}
+// 'reasoning' item"; gpt-6.1-terra takes it, and mcp_call, without its id. Not listed:
+// code_interpreter_call, file_search_call and image_generation_call are refused without one.
+var pairedWithReasoning = map[string]bool{"message": true, "function_call": true, "custom_tool_call": true, "web_search_call": true, "mcp_call": true}
 
 // portableReasoning reports reasoning with its own text and no encrypted_content.
 func portableReasoning(item *jsonscan.Top) bool {
