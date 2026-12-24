@@ -75,9 +75,9 @@ func TestDropReasoningHistoryRemovesEncryptedReasoningAndIDs(t *testing.T) {
 // A tool call whose reasoning the client did not send keeps nothing that ties
 // it to that reasoning.
 func TestDropReasoningHistoryStripsIDsWithoutReasoning(t *testing.T) {
-	body := `{"model":"m","input":[{"role":"user","content":"hi"},{"type":"web_search_call","id":"ws_1","status":"completed","action":{"type":"search","query":"q"}},{"type":"function_call","id":"fc_1","call_id":"c","name":"f","arguments":"{}"}]}`
+	body := `{"model":"m","input":[{"role":"user","content":"hi"},{"type":"web_search_call","id":"ws_1","status":"completed","action":{"type":"search","query":"q"}},{"type":"mcp_call","id":"mcp_1","server_label":"s","name":"t","arguments":"{}","output":"ok"},{"type":"function_call","id":"fc_1","call_id":"c","name":"f","arguments":"{}"}]}`
 	out, changed := DropReasoningHistory([]byte(body))
-	if !changed || string(out) != `{"model":"m","input":[{"role":"user","content":"hi"},{"type":"web_search_call","status":"completed","action":{"type":"search","query":"q"}},{"type":"function_call","call_id":"c","name":"f","arguments":"{}"}]}` {
+	if !changed || string(out) != `{"model":"m","input":[{"role":"user","content":"hi"},{"type":"web_search_call","status":"completed","action":{"type":"search","query":"q"}},{"type":"mcp_call","server_label":"s","name":"t","arguments":"{}","output":"ok"},{"type":"function_call","call_id":"c","name":"f","arguments":"{}"}]}` {
 		t.Fatalf("ids kept: %s", out)
 	}
 }
